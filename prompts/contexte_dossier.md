@@ -9,6 +9,12 @@ Avant d'écrire la fiche, lis les fichiers utiles avec les outils Read / Glob / 
 - ne pas réexpliquer en détail ce qui est déjà couvert : renvoie au fichier concerné à la place ;
 - ajouter dans la fiche une section `## Lien avec les cours précédents` (juste après le résumé).
 
+Sois efficace, la fiche doit être prête en quelques minutes :
+- lis d'abord les notes et fiches `.md` / `.txt` récentes (par exemple des notes prises pendant le cours) ;
+- puis seulement les 1 à 3 supports (slides, PDF) qui correspondent au sujet du jour, repérés par leur nom
+  ou par les notes ; pour un PDF de plus de 20 pages, lis seulement les pages utiles (paramètre `pages` de Read) ;
+- ne lis pas les archives (`.zip`…) ni tous les supports « au cas où ».
+
 Tu n'as PAS le droit de modifier, renommer ou supprimer des fichiers (tes outils d'écriture sont désactivés).
 Si un cours existant du dossier mérite d'être COMPLÉTÉ avec ce qui a été dit aujourd'hui
 (précision, exemple, suite du chapitre), propose un complément avec le format ci-dessous, APRÈS la fiche.

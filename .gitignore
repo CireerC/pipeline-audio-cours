@@ -6,6 +6,9 @@ config.toml
 # dernier dossier de cours choisi
 .etat.json
 .env
+# sessions des comptes Mistral gratuits (accès complet aux comptes) + état des pauses de bascule
+mistral_sessions*.json
+.mistral_pauses.json
 
 # --- Données de cours (audio, transcriptions, notes) ---
 enregistrements/
@@ -25,3 +28,4 @@ venv/
 Thumbs.db
 desktop.ini
 .DS_Store
+apercus/

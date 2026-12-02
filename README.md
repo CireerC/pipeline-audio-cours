@@ -12,7 +12,7 @@ Choix du dossier du cours ─► Enregistrement (micro du PC) ─► Mistral tra
 
 Ce que contient la fiche : résumé, lien avec les cours précédents, notions clés, cours structuré
 (exemples, code, schémas), ce que le prof a souligné, questions de révision. La transcription brute
-est gardée en `.txt` dans `transcriptions/`. Un exemple est dans [`exemple/fiche_exemple.md`](exemple/fiche_exemple.md).
+est gardée en `.txt` dans `transcriptions/`.
 
 ## Prérequis
 
@@ -20,7 +20,7 @@ est gardée en `.txt` dans `transcriptions/`. Un exemple est dans [`exemple/fich
 |---|---|---|
 | **Windows 10/11** avec un micro | enregistrement et automatisation d'Edge | — |
 | **Python 3.11+** ([python.org](https://www.python.org/downloads/), cocher « Add to PATH ») | le script | gratuit |
-| **ffmpeg** (installé par `installer.bat` via winget) | enregistrement et découpage audio | gratuit |
+| **ffmpeg** (`winget install Gyan.FFmpeg`) | enregistrement et découpage audio | gratuit |
 | **Microsoft Edge** (déjà présent sur Windows) | piloter la page de transcription Mistral | gratuit |
 | **Claude Code** avec un abonnement **Claude Pro ou Max** | rédaction des fiches | inclus dans l'abonnement |
 | Un **compte Mistral** (console.mistral.ai) | transcription, via la page « Reconnaissance vocale » de Studio | gratuit (quota mensuel) |
@@ -31,15 +31,7 @@ puis tape `claude` et connecte-toi.
 ## Installation
 
 1. Télécharge ou clone ce dépôt où tu veux.
-2. Double-clic sur **`installer.bat`**. Il :
-   - vérifie Python, installe les paquets (`requests`, `playwright`), ffmpeg si besoin ;
-   - vérifie Claude Code et Edge ;
-   - crée ta config perso `config.toml` à partir de `config.example.toml` ;
-   - ouvre Edge pour que tu te connectes **une fois** à Mistral ;
-   - termine par une vérification complète.
-3. Ouvre `config.toml` et adapte au moins la liste `matieres`.
-
-Installation manuelle équivalente :
+2. Dans un terminal ouvert dans le dossier :
 
 ```powershell
 pip install -r requirements.txt
@@ -47,17 +39,43 @@ python cours.py login
 python cours.py verifier
 ```
 
+   `login` ouvre Edge pour que tu te connectes **une fois** à Mistral (inutile si tu utilises
+   un fichier de sessions, voir plus bas). Le premier lancement crée `config.toml`.
+3. Ouvre `config.toml` et adapte au moins la liste `matieres`.
+
 Pas besoin de `playwright install` : le script utilise l'Edge déjà installé.
 
 ## Utilisation
+
+Deux lanceurs :
+
+| Fichier | Pour |
+|---|---|
+| **`enregistrer_cours.bat`** | enregistrer un cours **en direct** avec le micro du PC |
+| **`traiter_enregistrements.bat`** | traiter un ou plusieurs **enregistrements déjà faits** (téléphone, mp3, m4a, mp4…) |
+
+### Enregistrer en direct
 
 **Double-clic sur `enregistrer_cours.bat`**, puis :
 
 1. Une fenêtre demande le **dossier du cours** (là où sont tes notes de cette matière).
    Pendant ce temps, Claude, Mistral et le micro sont vérifiés en arrière-plan.
 2. L'enregistrement démarre. **Entrée** pour arrêter.
-3. « Convertir la fiche en PDF ? (o/N) » : **Entrée** = non.
-4. Le script finit la transcription, Claude rédige la fiche, et le terminal affiche :
+   **Test du son** automatique au bout de 3 min : Mistral transcrit les 2 dernières minutes et le script dit
+   si le son est ✅ OK, ⚠️ moyen ou ❌ mauvais (dans ce cas : passe sur le téléphone, avec la commande pour
+   traiter son audio à la fin). Un extrait de ce qui a été compris est affiché. **t** puis **Entrée** pour le refaire
+   (par ex. si le prof n'avait pas encore commencé).
+   Pour voir la transcription **jusqu'à maintenant sans arrêter** : tape **a** puis **Entrée**. Le texte est **copié dans le presse-papier** (Ctrl+V pour le coller)
+   et s'ouvre dans le Bloc-notes (`apercu_ouvrir = false` pour ne pas l'ouvrir) ; l'enregistrement continue.
+   Pour **noter un commentaire pour la fiche** sans arrêter : tape-le puis **Entrée**
+   (ex. `important pour l'exam`, `détaille bien l'exemple du routage`). Il est horodaté, et Claude
+   s'en sert à l'endroit correspondant du cours. Pour arrêter : **Entrée** sur une ligne vide (ou `q`).
+3. « Fiche Claude ? » : **Entrée** = oui (par défaut), **n** = non (transcription seule, sans appeler Claude),
+   **p** = la fiche `.md` **et** son PDF à côté (proposé seulement si `md2pdf_script` est renseigné).
+   Ou tape directement une **consigne pour toute la fiche** (ex. `insiste sur les exercices`) :
+   ça vaut oui + cette consigne ; `p <consigne>` = consigne + PDF.
+   Les commentaires et la consigne sont aussi recopiés en tête de la transcription `.txt`.
+4. Le script finit la transcription, Claude rédige la fiche (si demandé), et le terminal affiche :
 
 ```text
 ────────────────────────────────────────────────────────────
@@ -70,14 +88,30 @@ Pas besoin de `playwright install` : le script utilise l'Edge déjà installé.
 
 5. **Entrée** pour fermer.
 
-Autres commandes :
+### Traiter des enregistrements déjà faits
+
+**Double-clic sur `traiter_enregistrements.bat`** : même déroulé, sans enregistrer.
+
+1. Une fenêtre demande le ou les **fichiers** (Ctrl+clic pour en prendre plusieurs ; audio ou vidéo).
+2. Une fenêtre demande le **dossier du cours** ; Claude et Mistral sont vérifiés pendant ce temps.
+3. « Fiche Claude ? » : comme ci-dessus (Entrée / n / p / consigne), valable pour tous les fichiers choisis.
+4. Chaque fichier est transcrit puis mis en fiche, l'un après l'autre (une erreur sur l'un n'arrête pas les autres).
+
+**Les fichiers choisis ne sont jamais supprimés ni déplacés.** Si une transcription a déjà été faite pour
+ce fichier (dossier `work/`), elle est réutilisée sans rappeler Mistral.
+
+### Autres commandes
 
 | Commande | Rôle |
 |---|---|
 | `python cours.py traiter audio.m4a -d "C:\chemin\du\cours"` | traiter un audio existant (téléphone, etc.) |
+| … `--sans-fiche` / `--pdf` | transcription seule, ou fiche + PDF |
+| … `-c "insiste sur les exercices"` | consigne pour la fiche |
+| `python cours.py apercu` | transcription de l'enregistrement en cours, sans l'arrêter (copiée dans le presse-papier + `apercus/`) |
+| `python cours.py testson` | test du son de l'enregistrement en cours (2 dernières minutes) |
 | `python cours.py verifier` | vérifier que Claude, Mistral et le micro sont prêts |
 | `python cours.py login` | se reconnecter à Mistral |
-| `lancer_surveillance.bat` | traiter automatiquement tout audio déposé dans `inbox/` |
+| `python cours.py watch` | traiter automatiquement tout audio déposé dans `inbox/` (l'audio est supprimé après succès) |
 
 ## Ce qui se passe en détail
 
@@ -85,6 +119,8 @@ Autres commandes :
 - L'audio est découpé en morceaux de 30 min ; chaque morceau terminé est **transcrit tout de suite**
   par Mistral en arrière-plan. À la fin, il ne reste que le dernier morceau : la fiche arrive vite.
   Claude n'est appelé qu'une fois, à la fin.
+- Pour un audio existant (téléphone), les morceaux sont **envoyés ensemble** à Mistral (jusqu'à 10 d'un coup) :
+  2 h 40 de cours sont transcrites en 1 à 2 min. Chaque morceau est gardé dès qu'il est transcrit.
 - **Micro coupé** : vérifié avant de commencer, puis alerte (avec bip) après 15 s de silence total.
 
 **La fiche**
@@ -101,6 +137,8 @@ Autres commandes :
 - un complément est **ajouté à la fin** d'un `.md`/`.txt` (copie de sauvegarde dans `sauvegardes/` avant) ;
   pour un Word/PDF, il va dans un nouveau fichier `… - complément <date>.md`.
 
+**Sans fiche** (réponse « n ») : seule la transcription est enregistrée, dans `transcriptions/AAAA-MM-JJ HHhMM - transcription.txt`.
+
 **Après le traitement** : l'audio est supprimé pour ne pas prendre de place (`garder_audio = true` pour le garder).
 En cas d'erreur, l'audio est conservé et la commande pour relancer est affichée.
 
@@ -110,8 +148,10 @@ En cas d'erreur, l'audio est conservé et la commande pour relancer est affiché
 |---|---|
 | `matieres` | tes matières (utilisées quand aucun dossier n'est choisi) |
 | `transcription` | `"web"` (page Mistral, gratuit) ou `"api"` (clé payante, ~0,21 $/h de cours) |
+| `mistral_sessions` | fichier de sessions de plusieurs comptes Mistral gratuits (ou variable `MISTRAL_SESSIONS`) : bascule automatique d'un compte à l'autre, voir plus bas |
 | `navigateur_visible` | `true` pour voir Edge travailler (débogage) |
 | `garder_audio` | garder les enregistrements après traitement |
+| `test_son_min` | quand faire le test du son automatique (3 min par défaut, 0 = jamais) |
 | `duree_segment_min` | taille des morceaux transcrits pendant le cours (30 par défaut) |
 | `md2pdf_script`, `md2pdf_mode`, `md2pdf_theme` | conversion PDF optionnelle avec un convertisseur md2pdf |
 | `claude_model` | modèle Claude (vide = celui de ton abonnement) |
@@ -124,7 +164,22 @@ et ce que Claude fait du dossier de cours dans [`prompts/contexte_dossier.md`](p
 
 Avec **Google Drive pour ordinateur**, ajoute le dossier Drive synchronisé à `dossiers_entree`
 (ex. `["inbox", "G:/Mon Drive/Cours-Inbox"]`), envoie l'audio du téléphone dans ce dossier,
-et laisse tourner `lancer_surveillance.bat`. Ou traite le fichier à la main avec `python cours.py traiter`.
+et laisse tourner `python cours.py watch`. Ou plus simple : `traiter_enregistrements.bat` et choisis le fichier.
+
+## Plusieurs comptes Mistral (fichier de sessions)
+
+Avec `mistral_sessions` renseigné, chaque morceau est transcrit par le premier compte disponible
+(module [`mistral_sessions.py`](mistral_sessions.py), Edge sans fenêtre ni son). Un compte qui refuse
+(quota du mois, trop de demandes) est mis de côté 6 h dans `.mistral_pauses.json` ; si tous refusent,
+la pipeline se rabat sur le profil Edge de `python cours.py login`.
+
+```text
+python mistral_sessions.py verifier              état de chaque compte (ok / en pause / déconnecté)
+python mistral_sessions.py transcrire fichier.wav
+```
+
+Session expirée (« la session de … a expiré ») : refais le fichier depuis le projet d'origine
+(`mistral.py login N` puis `mistral.py exporter`). Il est relu à chaque lancement.
 
 ## En cas d'erreur
 
@@ -143,6 +198,8 @@ Vérifications :
 | Claude n'est plus connecté | `claude` puis `/login` dans un terminal |
 | Limite d'utilisation Claude atteinte | attendre, puis relancer la commande affichée |
 | Tu n'es plus connecté à Mistral | `python cours.py login` |
+| Les serveurs de Mistral sont saturés / Mistral limite le nombre de transcriptions | le script a déjà réessayé (30 s → 5 min, ~10 min au total) : relancer plus tard la commande affichée, seuls les morceaux manquants sont refaits |
+| Les protections cybersécurité de Claude ont bloqué la demande | fréquent pour un cours sur les malwares : la transcription est gardée ; voir le lien affiché pour un usage cyber légitime |
 | Mistral refuse… quota gratuit épuisé | attendre le mois suivant, ou `transcription = "api"` |
 | La page de Mistral ne ressemble plus à ce qui est prévu | Mistral a modifié son site : capture d'écran dans `erreurs/` ; le sélecteur est à adapter dans `mistral_web.py` |
 | Le micro ne capte aucun son | touche muet du PC, ou micro désactivé dans les paramètres son de Windows |
@@ -150,6 +207,8 @@ Vérifications :
 
 ## Confidentialité et limites
 
+- **`mistral_sessions.json`** donne un accès complet aux comptes Mistral : garde-le hors du dépôt
+  (il est aussi dans `.gitignore`), ne l'envoie à personne.
 - **`.navigateur/`** contient ta session Mistral connectée : ne le partage jamais (il est dans `.gitignore`).
   `config.toml` (ta config, éventuelle clé API) et tes enregistrements/transcriptions ne sont pas versionnés non plus.
 - La transcription « web » automatise l'interface de Mistral Studio : ce n'est sans doute pas prévu
@@ -163,11 +222,14 @@ Vérifications :
 
 ```text
 cours.py              pipeline : enregistrement, vérifications, transcription, Claude, écriture des fiches
-mistral_web.py        pilotage de la page « Reconnaissance vocale » de Mistral Studio
+mistral_web.py        pilotage de la page « Reconnaissance vocale » de Mistral Studio (profil Edge)
+mistral_sessions.py   transcription avec plusieurs comptes Mistral (fichier de sessions, bascule)
 config.example.toml   modèle de configuration (copié en config.toml au premier lancement)
 prompts/              consignes données à Claude (fiche, dossier de contexte, standard md2pdf)
-installer.bat         installation guidée
-enregistrer_cours.bat enregistrer un cours
-lancer_surveillance.bat traiter automatiquement les audios déposés dans inbox/
-exemple/              exemple de fiche générée
+enregistrer_cours.bat         enregistrer un cours en direct
+traiter_enregistrements.bat   traiter des enregistrements déjà faits
+
+Créés à l'usage (non versionnés) : enregistrements/ (audios du PC), work/ (transcriptions en cache),
+erreurs/ (captures et détails d'erreur), sauvegardes/ (copie d'un fichier avant qu'un cours le complète),
+apercus/ (aperçus pendant un cours).
 ```

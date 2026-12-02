@@ -10,6 +10,13 @@
 #   "api" = via l'API payante (remplir mistral_api_key)
 transcription = "web"
 
+# (Optionnel) Fichier de sessions de plusieurs comptes Mistral gratuits (mistral_sessions.json) :
+# les comptes sont essayés dans l'ordre, un compte qui refuse (quota) est mis de côté 6 h.
+# Si aucun compte ne marche, la pipeline se rabat sur le profil Edge de `python cours.py login`.
+# La variable d'environnement MISTRAL_SESSIONS, si elle existe, passe avant ce réglage.
+# Ce fichier donne un accès complet aux comptes : garde-le HORS du dépôt git.
+mistral_sessions = ""
+
 # true = montre la fenêtre Edge pendant la transcription web (utile pour voir ce qui se passe).
 navigateur_visible = false
 
@@ -38,6 +45,14 @@ dossier_archive = "archive"
 md2pdf_script = ""
 md2pdf_mode = "academic"        # "academic" (page de garde, sommaire) ou "light"
 md2pdf_theme = ""               # ex. "C:/chemin/vers/md2pdf/theme"
+
+# Aperçu en cours d'enregistrement (a + Entrée) : toujours copié dans le presse-papier ;
+# true = l'ouvre aussi dans le Bloc-notes.
+apercu_ouvrir = true
+
+# Test du son automatique au début du cours (minutes après le lancement ; 0 = désactivé).
+# Il dit si Mistral comprend bien le prof, ou s'il vaut mieux enregistrer au téléphone. t + Entrée pour le refaire.
+test_son_min = 3
 
 # Taille des morceaux (en minutes). Pendant l'enregistrement, chaque morceau terminé est transcrit tout de suite.
 duree_segment_min = 30
