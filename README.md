@@ -52,7 +52,7 @@ Deux lanceurs :
 | Fichier | Pour |
 |---|---|
 | **`enregistrer_cours.bat`** | enregistrer un cours **en direct** avec le micro du PC |
-| **`traiter_enregistrements.bat`** | traiter un ou plusieurs **enregistrements déjà faits** (téléphone, mp3, m4a, mp4…) |
+| **`traiter_enregistrements.bat`** | traiter un cours **déjà enregistré** (téléphone, mp3, m4a, mp4…), en un ou plusieurs fichiers |
 
 ### Enregistrer en direct
 
@@ -92,10 +92,13 @@ Deux lanceurs :
 
 **Double-clic sur `traiter_enregistrements.bat`** : même déroulé, sans enregistrer.
 
-1. Une fenêtre demande le ou les **fichiers** (Ctrl+clic pour en prendre plusieurs ; audio ou vidéo).
+1. Une fenêtre demande le ou les **fichiers du cours** (Ctrl+clic pour en prendre plusieurs ; audio ou vidéo).
+   **Plusieurs fichiers = un seul et même cours** (ex. avant et après la pause) : ils sont mis bout à bout
+   dans l'ordre chronologique, pour **une seule** transcription et **une seule** fiche.
 2. Une fenêtre demande le **dossier du cours** ; Claude et Mistral sont vérifiés pendant ce temps.
-3. « Fiche Claude ? » : comme ci-dessus (Entrée / n / p / consigne), valable pour tous les fichiers choisis.
-4. Chaque fichier est transcrit puis mis en fiche, l'un après l'autre (une erreur sur l'un n'arrête pas les autres).
+3. « Fiche Claude ? » : comme ci-dessus (Entrée / n / p / consigne).
+4. Chaque fichier est transcrit (et gardé en cache), puis Claude rédige la fiche du cours entier.
+   Pour des cours différents, lance le `.bat` une fois par cours.
 
 **Les fichiers choisis ne sont jamais supprimés ni déplacés.** Si une transcription a déjà été faite pour
 ce fichier (dossier `work/`), elle est réutilisée sans rappeler Mistral.

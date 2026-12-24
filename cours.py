@@ -176,10 +176,80 @@ def mistral_transcribe(seg: Path, cfg: dict) -> str:
     raise PipelineErreur("API Mistral : échec après plusieurs essais")
 
 
+def mots_reels(text: str) -> int:
+    """Nombre de vrais mots (sans les marqueurs de locuteur ni les « ... » que Mistral met sur un son inaudible)."""
+    return len(re.sub(r"\[Locuteur \d+\]|[.…]+", " ", text or "").split())
+
+
+def transcription_vide(text: str, duree_s: float) -> bool:
+    """Morceau de plus d'une minute dont Mistral n'a rien compris (moins de 5 mots par minute) :
+    typiquement un son trop faible, qu'il rend sous forme de milliers de lignes « ... »."""
+    return duree_s >= 60 and mots_reels(text) < 5 * duree_s / 60
+
+
+# Volume moyen en dessous duquel le morceau est remonté avant d'être envoyé à Mistral. Repères : les cours bien
+# transcrits sont entre -19 et -33 dB ; le cours du 18/12 (prof loin du micro) était à -45 dB et revenait vide.
+SON_FAIBLE_DB = -40.0
+
+
+def renforcer_son(audio: Path, tmp: Path) -> Path:
+    """Copie du morceau avec le volume remonté et égalisé (prof loin du micro, micro trop bas)."""
+    dst = tmp / f"{audio.stem}_fort.mp3"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(audio),
+                    "-af", "dynaudnorm=f=150:g=15,volume=6dB", "-ac", "1", "-ar", "16000", "-b:a", "48k", str(dst)],
+                   check=True)
+    return dst
+
+
 def transcribe_parts(files: list[Path], cfg: dict, logf=None, profile: Path | None = None,
                      on_part=None, numeros: list[int] | None = None, total: int | None = None) -> list[str]:
     """Transcrit une liste de morceaux audio (web ou API) et renvoie un texte par morceau.
-    on_part(index, texte) est appelé dès qu'un morceau est fini (sauvegarde au fur et à mesure)."""
+    on_part(index, texte) est appelé dès qu'un morceau est fini (sauvegarde au fur et à mesure).
+    Un morceau revenu vide (son trop faible) est renvoyé une fois avec le son remonté ; s'il reste vide,
+    c'est une erreur (le morceau n'est pas gardé comme transcrit, une relance le refera)."""
+    logf = logf or log
+    durees = [audio_duration(f) for f in files]
+    num = lambda i: numeros[i] if numeros else i + 1
+
+    def garder(i: int, txt: str) -> None:   # sauvegarde au fur et à mesure, sauf un morceau revenu vide
+        if on_part and not transcription_vide(txt, durees[i]):
+            on_part(i, txt)
+    faibles = [i for i, f in enumerate(files) if durees[i] >= 60 and _volume(f)[0] < SON_FAIBLE_DB]
+    with tempfile.TemporaryDirectory() as t:   # son très faible (prof loin du micro) : remonté dès le premier envoi
+        envoi = list(files)
+        for i in faibles:
+            envoi[i] = renforcer_son(files[i], Path(t))
+        if faibles:
+            logf(f"  son très faible sur le(s) morceau(x) {', '.join(str(num(i)) for i in faibles)} : volume remonté")
+        texts = _transcribe_parts(envoi, cfg, logf, profile, on_part=garder, numeros=numeros, total=total)
+    vides = [i for i, t in enumerate(texts) if transcription_vide(t, durees[i]) and i not in faibles]
+    if not vides:
+        encore = [i for i in faibles if transcription_vide(texts[i], durees[i])]
+        if encore:
+            raise PipelineErreur(
+                f"Mistral n'a rien compris au(x) morceau(x) {', '.join(str(num(i)) for i in encore)}, "
+                "même avec le son remonté : l'enregistrement est sans doute presque muet à ces endroits "
+                "(micro trop loin du prof, ou micro coupé).\n   L'audio est gardé ; écoute-le pour vérifier.")
+        return texts
+    logf(f"  ⚠️ Mistral n'a rien compris au(x) morceau(x) {', '.join(str(num(i)) for i in vides)} "
+         "(son trop faible ?) : nouvel essai avec le son remonté")
+    with tempfile.TemporaryDirectory() as t:
+        forts = [renforcer_son(files[i], Path(t)) for i in vides]
+        textes_forts = _transcribe_parts(forts, cfg, logf, profile, numeros=[num(i) for i in vides], total=total)
+    for i, txt in zip(vides, textes_forts):
+        texts[i] = txt
+        garder(i, txt)
+    encore = [i for i in vides + faibles if transcription_vide(texts[i], durees[i])]
+    if encore:
+        raise PipelineErreur(
+            f"Mistral n'a rien compris au(x) morceau(x) {', '.join(str(num(i)) for i in encore)}, "
+            "même avec le son remonté : l'enregistrement est sans doute presque muet à ces endroits "
+            "(micro trop loin du prof, ou micro coupé).\n   L'audio est gardé ; écoute-le pour vérifier.")
+    return texts
+
+
+def _transcribe_parts(files: list[Path], cfg: dict, logf=None, profile: Path | None = None,
+                      on_part=None, numeros: list[int] | None = None, total: int | None = None) -> list[str]:
     logf = logf or log
     if cfg.get("transcription", "web") == "web":
         import mistral_web
@@ -400,7 +470,7 @@ def show_failure(e: BaseException, audio: Path | None, folder: Path | None, rela
         (ERR / "derniere_erreur.txt").write_text(traceback.format_exc(), encoding="utf-8")
         print(f"❌ Erreur inattendue : {type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
         print(f"   Détail complet : {ERR / 'derniere_erreur.txt'}")
-    if audio and audio.exists():
+    if audio and (audio.exists() or (audio.parent / audio.stem).is_dir()):   # audio, ou morceaux pas encore recollés
         print(f"\n💾 Rien n'est perdu, l'audio est conservé : {audio}")
         try:
             if cache_path(audio).exists():
@@ -687,25 +757,40 @@ def drop_audio(audio: Path, cache: Path, cfg: dict, matiere: str, garder_source:
 
 def process(audio: Path, cfg: dict, matiere: str | None = None, folder: Path | None = None,
             fiche: bool = True, consigne: str | None = None, pdf: bool = False,
-            garder_source: bool = False) -> Path:
+            garder_source: bool = False, suite: list[Path] | None = None) -> Path:
     """Transcrit l'audio puis, si fiche=True, fait rédiger la fiche par Claude. Renvoie le fichier créé.
-    Les commentaires notés pendant le cours (fichier « … - consignes.txt ») et `consigne` sont donnés à Claude."""
+    Les commentaires notés pendant le cours (fichier « … - consignes.txt ») et `consigne` sont donnés à Claude.
+    suite : autres fichiers du MÊME cours (dans l'ordre) : une seule transcription mise bout à bout, une seule fiche.
+    Chaque fichier garde sa propre transcription en cache (work/) : une relance ne refait que ce qui manque."""
     audio = audio.resolve()
+    parts = [audio] + [f.resolve() for f in (suite or [])]
     when = recording_datetime(audio)
     if folder:
         folder = folder.resolve()
         matiere = folder.name
     matiere = matiere or guess_matiere(audio, cfg, when)
-    log(f"Traitement de « {audio.name} » — matière : {matiere}, date : {when:%Y-%m-%d %H:%M}")
-    cache = cache_path(audio)
-    seg_dir = audio.parent / audio.stem
-    if not cache.exists() and seg_dir.is_dir() and any(seg_dir.glob("part_*.mp3")):
-        # Relance après une erreur : on reprend les morceaux déjà transcrits pendant le cours.
-        log("  reprise de l'enregistrement : les morceaux déjà transcrits sont réutilisés")
-        finish_recording(seg_dir, None, cfg)
-    transcript = transcribe(audio, cfg, cache)
+    log(f"Traitement de « {audio.name} »"
+        + (f" + {len(parts) - 1} autre(s) fichier(s), un seul cours" if len(parts) > 1 else "")
+        + f" — matière : {matiere}, date : {when:%Y-%m-%d %H:%M}")
+    texts = []
+    for n, part in enumerate(parts, 1):
+        if len(parts) > 1:
+            log(f"  fichier {n}/{len(parts)} : {part.name}")
+        cache = cache_path(part)
+        seg_dir = part.parent / part.stem
+        if not cache.exists() and seg_dir.is_dir() and any(seg_dir.glob("part_*.mp3")):
+            # Relance après une erreur : on reprend les morceaux déjà transcrits pendant le cours.
+            log("  reprise de l'enregistrement : les morceaux déjà transcrits sont réutilisés")
+            finish_recording(seg_dir, None, cfg)
+        texts.append(transcribe(part, cfg, cache))
+    transcript = texts[0] if len(texts) == 1 else "\n\n".join(
+        (f"[— suite du même cours : fichier {n}/{len(texts)} —]\n\n" if n > 1 else "") + t
+        for n, t in enumerate(texts, 1))
     log(f"  transcription : {len(transcript.split())} mots")
-    consignes = read_consignes(audio, consigne)
+    blocs = [read_consignes(q) for q in parts]          # commentaires notés pour chaque fichier, dans l'ordre
+    if consigne and consigne.strip():
+        blocs.append(f"[fin] {consigne.strip()}")
+    consignes = "\n".join(b for b in blocs if b)
     if consignes:
         log(f"  {len(consignes.splitlines())} commentaire(s)/consigne(s) pour la fiche")
     notes_txt = f"Mes notes et consignes :\n{consignes}\n\n" if consignes else ""
@@ -718,7 +803,8 @@ def process(audio: Path, cfg: dict, matiere: str | None = None, folder: Path | N
         trans_path = unique_path(out_dir / "transcriptions" / f"{when:%Y-%m-%d %Hh%M} - transcription.txt")
         trans_path.write_text(f"Transcription — {matiere} — {date_fr(when)}, {when:%Hh%M}\n\n"
                               f"{notes_txt}{transcript}\n", encoding="utf-8")
-        drop_audio(audio, cache, cfg, matiere, garder_source)
+        for q in parts:
+            drop_audio(q, cache_path(q), cfg, matiere, garder_source)
         print("\n" + "─" * 60)
         print(f"✅ {trans_path.name}")
         print(f"   📁 {trans_path.parent}")
@@ -726,7 +812,7 @@ def process(audio: Path, cfg: dict, matiere: str | None = None, folder: Path | N
         print("─" * 60, flush=True)
         return trans_path
 
-    supports = find_supports(audio)
+    supports = [s for q in parts for s in find_supports(q)]
     meta = claude_notes(transcript, cfg, matiere, supports, folder, when, consignes)
     if matiere == "auto":
         found = meta.get("matiere", "").strip()
@@ -751,7 +837,8 @@ def process(audio: Path, cfg: dict, matiere: str | None = None, folder: Path | N
                           encoding="utf-8")
 
     pdf_path = convert_pdf(note_path, cfg, quiet=True) if pdf else None
-    drop_audio(audio, cache, cfg, matiere, garder_source)
+    for q in parts:
+        drop_audio(q, cache_path(q), cfg, matiere, garder_source)
     print("\n" + "─" * 60)
     print(f"✅ {note_path.name}")
     if pdf_path:
@@ -1135,10 +1222,13 @@ def finish_recording(seg_dir: Path, live: threading.Thread | None, cfg: dict) ->
         raise PipelineErreur("Aucun audio n'a été enregistré (micro indisponible ?).")
     out = seg_dir.parent / f"{seg_dir.name}.mp3"
     lst = seg_dir / "liste.txt"
-    lst.write_text("".join(f"file '{q.as_posix()}'\n" for q in parts), encoding="utf-8")
+    # Noms relatifs (la liste est à côté des morceaux) : le chemin complet peut contenir une apostrophe
+    # (« Appel d'offre »), qui casse la syntaxe 'file …' de ffmpeg. Échappement ffmpeg par sécurité.
+    lst.write_text("".join("file '" + q.name.replace("'", "'\\''") + "'\n" for q in parts), encoding="utf-8")
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "fatal", "-y", "-f", "concat", "-safe", "0",
                     "-i", str(lst), "-c", "copy", str(out)], check=True)
-    missing = [q for q in parts if not q.with_suffix(".txt").exists()]
+    missing = [q for q in parts if not q.with_suffix(".txt").exists()
+               or transcription_vide(q.with_suffix(".txt").read_text(encoding="utf-8"), audio_duration(q))]
     done = len(parts) - len(missing)
     if done:
         log(f"  {done} morceau(x) déjà transcrit(s) pendant le cours")
@@ -1233,15 +1323,19 @@ def convert_pdf(note: Path, cfg: dict, quiet: bool = False) -> Path | None:
 # ----------------------------------------------------------------- main
 def traiter_fichiers(cfg: dict) -> bool:
     """Comme `rec`, mais pour des enregistrements déjà faits : fichiers → dossier du cours → fiche/PDF → traitement.
+    Plusieurs fichiers = UN SEUL cours (mis bout à bout dans l'ordre chronologique, une seule fiche).
     Les fichiers choisis ne sont jamais supprimés ni déplacés. Renvoie True si tout a réussi."""
-    print("Choisis le ou les enregistrements à traiter (fenêtre Windows)…", flush=True)
+    print("Choisis le ou les enregistrements du cours (fenêtre Windows)…", flush=True)
     files = choose_recordings()
     if not files:
         print("Aucun fichier choisi.")
         return False
-    for f in files:
+    if len(files) > 1:
+        log(f"{len(files)} fichiers = un seul cours, dans cet ordre :")
+    for n, f in enumerate(files, 1):
         d = audio_duration(f)
-        log(f"🎧 {f.name}  ({f'{d / 60:.0f} min' if d >= 60 else f'{d:.0f} s'})")
+        log(f"🎧 {f'{n}. ' if len(files) > 1 else ''}{f.name}  "
+            f"({f'{d / 60:.0f} min' if d >= 60 else f'{d:.0f} s'}, {recording_datetime(f):%d/%m %Hh%M})")
     print("\nVérification de Claude et Mistral pendant que tu choisis le dossier…", flush=True)
     checks = start_checks(cfg, with_mic=False)
     folder = choose_folder()
@@ -1253,19 +1347,16 @@ def traiter_fichiers(cfg: dict) -> bool:
         if input("   Continuer quand même ? (o/N) ").strip().lower() not in ("o", "oui", "y"):
             return False
     choix, consigne = ask_fiche(cfg)
-    ok = 0
-    for n, f in enumerate(files, 1):
-        if len(files) > 1:
-            print(f"\n===== {n}/{len(files)} : {f.name}", flush=True)
-        try:
-            process(f, cfg, folder=folder, fiche=choix != "non", consigne=consigne or None,
-                    pdf=choix == "pdf", garder_source=True)
-            ok += 1
-        except Exception as e:      # on affiche l'erreur et on passe au fichier suivant
-            show_failure(e, f.resolve(), folder, relance="relance traiter_enregistrements.bat et rechoisis ce fichier")
-    if len(files) > 1:
-        print(f"\n{ok}/{len(files)} enregistrement(s) traité(s).", flush=True)
-    return ok == len(files)
+    try:   # plusieurs fichiers = un seul et même cours, mis bout à bout dans l'ordre chronologique
+        process(files[0], cfg, folder=folder, fiche=choix != "non", consigne=consigne or None,
+                pdf=choix == "pdf", garder_source=True, suite=files[1:])
+        return True
+    except Exception as e:
+        show_failure(e, files[0].resolve(), folder,
+                     relance="relance traiter_enregistrements.bat et rechoisis "
+                             + ("ce fichier" if len(files) == 1 else "les mêmes fichiers")
+                             + " (ce qui est déjà transcrit est réutilisé)")
+        return False
 
 
 def main() -> None:
@@ -1339,7 +1430,7 @@ def main() -> None:
             out = finish_recording(seg_dir, live, cfg)
             process(out, cfg, folder=folder, fiche=choix != "non", pdf=choix == "pdf")
         except Exception as e:
-            show_failure(e, out if out and out.exists() else None, folder)
+            show_failure(e, out if out and (out.exists() or (out.parent / out.stem).is_dir()) else None, folder)
             sys.exit(1)
 
 
